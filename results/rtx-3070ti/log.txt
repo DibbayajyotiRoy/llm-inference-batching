@@ -1,0 +1,33 @@
+GPU: NVIDIA GeForce RTX 3070 Ti Laptop GPU (SM 8.6) | batch 1
+prompt: 14 tokens, generating 64 per sequence
+batch-1 output: " are the most powerful processors available. But the future of computing is not just about the power of the processor, but also about the power of the software. The software that powers the processor is called the operating system. The operating system is the software that runs on the processor and manages the hardware resources of the computer. The"
+eval: all 1 rows identical to each other and to the batch-1 reference
+prefill    median     6.47 ms      (min 6.43, max 6.53)
+decode     median    5.470 ms/step (min 5.468, max 5.645, CV 1.0%)
+total      median    351.1 ms
+throughput 182.3 tok/s aggregate, 182.3 tok/s per sequence
+peak VRAM  1260 MB (device delta incl. CUDA context)
+clocks     min SM 1785 MHz, max temp 84 C during measured iterations
+
+GPU: NVIDIA GeForce RTX 3070 Ti Laptop GPU (SM 8.6) | batch 8
+prompt: 14 tokens, generating 64 per sequence
+batch-1 output: " are the most powerful processors available. But the future of computing is not just about the power of the processor, but also about the power of the software. The software that powers the processor is called the operating system. The operating system is the software that runs on the processor and manages the hardware resources of the computer. The"
+eval: all 8 rows identical to each other and to the batch-1 reference
+prefill    median    14.33 ms      (min 14.14, max 14.39)
+decode     median    6.910 ms/step (min 6.823, max 7.039, CV 0.8%)
+total      median    449.6 ms
+throughput 1138.7 tok/s aggregate, 142.3 tok/s per sequence
+peak VRAM  1260 MB (device delta incl. CUDA context)
+clocks     min SM 1635 MHz, max temp 86 C during measured iterations
+
+GPU: NVIDIA GeForce RTX 3070 Ti Laptop GPU (SM 8.6) | batch 32
+prompt: 14 tokens, generating 64 per sequence
+batch-1 output: " are the most powerful processors available. But the future of computing is not just about the power of the processor, but also about the power of the software. The software that powers the processor is called the operating system. The operating system is the software that runs on the processor and manages the hardware resources of the computer. The"
+eval: all 32 rows identical; diverge from batch-1 reference at token 24/64 (FP16 kernel-shape effect)
+prefill    median    48.30 ms      (min 47.88, max 51.82)
+decode     median   10.007 ms/step (min 9.955, max 10.490, CV 2.0%)
+total      median    678.6 ms
+throughput 3017.9 tok/s aggregate, 94.3 tok/s per sequence
+peak VRAM  1292 MB (device delta incl. CUDA context)
+clocks     min SM 1350 MHz, max temp 86 C during measured iterations
+

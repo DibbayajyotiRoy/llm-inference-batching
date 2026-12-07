@@ -29,7 +29,7 @@ Error bars show the min..max range across the 10 measured iterations.
 
 ## Results: Tesla T4 (16 GB, SM 7.5)
 
-Not yet run. To run it on the T4, follow [Setup](#setup) and then run `./bench.sh t4`. The script writes the same files under `results/t4/`, and the plot binary adds the T4 as a second line on both graphs.
+Not yet run. See [Run on a Tesla T4](#run-on-a-tesla-t4-google-colab). The script writes the same files under `results/t4/`, and the plot binary adds the T4 as a second line on both graphs.
 
 ## Findings (RTX 3070 Ti)
 
@@ -145,6 +145,55 @@ You can also run each part by hand:
 ```
 
 For stable numbers: plug in the laptop's charger, use a high-performance power mode, and close other GPU programs. Check the `clocks` line in the log; if the minimum SM clock is far below boost, the GPU throttled during that run.
+
+## Run on a Tesla T4 (Google Colab)
+
+1. In Colab, open **Runtime → Change runtime type → T4 GPU**.
+2. Run these cells in order. Kaggle (**Accelerator → GPU T4 x2**) works the same way; with two GPUs, the benchmark uses GPU 0.
+
+```bash
+# 1. Check the GPU: it must say Tesla T4 with compute_cap 7.5
+!nvidia-smi --query-gpu=name,compute_cap,memory.total,driver_version --format=csv
+!/usr/local/cuda/bin/nvcc --version | tail -2
+
+# 2. Install Rust and the font libraries used for plotting
+!curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y -q
+!apt-get -qq install -y pkg-config libfontconfig1-dev libfreetype6-dev
+
+# 3. Get the code (if the repo is private, clone with https://<TOKEN>@github.com/...)
+!git clone https://github.com/DibbayajyotiRoy/llm-inference-batching.git
+%cd llm-inference-batching
+```
+
+Each `!` line runs in a new shell, so set `PATH` once for the whole notebook:
+
+```python
+# 4. Put cargo and nvcc on PATH, and build the kernels for the T4 (SM 7.5)
+import os
+os.environ["PATH"] = f"{os.environ['HOME']}/.cargo/bin:/usr/local/cuda/bin:" + os.environ["PATH"]
+os.environ["CUDA_COMPUTE_CAP"] = "75"
+```
+
+```bash
+# 5. Build and run the GPU smoke test (the first build takes about 10–15 min on Colab's 2 CPUs)
+!cargo test --release --test gpu_fp16
+
+# 6. Run the benchmark: batch 1, 8 and 32, then the plots
+!./bench.sh t4
+
+# 7. Package the results to download
+!zip -r t4_results.zip results/t4
+```
+
+Download `t4_results.zip` from Colab's file panel. Then, on your own machine, combine both GPUs in the plots:
+
+```bash
+unzip t4_results.zip                  # creates results/t4/
+./target/release/plot                 # plots now show rtx-3070ti and t4
+git add results/t4 plots && git commit -m "Add T4 results" && git push
+```
+
+On a cloud VM with a T4 instead (for example GCP with a T4, or AWS `g4dn.xlarge`), follow [Setup](#setup) as on any Linux machine and run `./bench.sh t4`. Shared cloud T4s are capped at 70 W and can throttle. Check the `clocks` line in `results/t4/log.txt` before trusting a run.
 
 ## Layout
 

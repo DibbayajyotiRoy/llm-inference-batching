@@ -14,11 +14,13 @@ The benchmark measures how batch size affects decode latency, throughput and mem
 
 All values are medians over 10 measured iterations ([benchmark.csv](results/rtx-3070ti/benchmark.csv); raw per-iteration data in [iterations.csv](results/rtx-3070ti/iterations.csv); full console log in [log.txt](results/rtx-3070ti/log.txt)).
 
-| Batch | Prefill (ms) | Decode step (ms) | Total (ms) | Aggregate tok/s | Per-sequence tok/s | Peak VRAM (MB) | Min SM clock / max temp |
-|---:|---:|---:|---:|---:|---:|---:|---|
-| 1  | 6.47  | 5.47  | 351.1 | 182.3  | 182.3 | 1260 | 1785 MHz / 84 °C |
-| 8  | 14.33 | 6.91  | 449.6 | 1138.7 | 142.3 | 1260 | 1635 MHz / 86 °C |
-| 32 | 48.30 | 10.01 | 678.6 | 3017.9 | 94.3  | 1292 | 1350 MHz / 86 °C |
+| Batch | Prefill (ms) | Decode step (ms) | Total (ms) | Aggregate tok/s | Per-sequence tok/s | Peak VRAM (MB) | KV cache (MB) | Min SM clock / max temp |
+|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 1  | 6.47  | 5.47  | 351.1 | 182.3  | 182.3 | 1260 | 0.9  | 1785 MHz / 84 °C |
+| 8  | 14.33 | 6.91  | 449.6 | 1138.7 | 142.3 | 1260 | 7.2  | 1635 MHz / 86 °C |
+| 32 | 48.30 | 10.01 | 678.6 | 3017.9 | 94.3  | 1292 | 28.9 | 1350 MHz / 86 °C |
+
+The KV cache column is calculated, not measured: `B × 77 tokens × 24 layers × 2 (K, V) × 2 KV heads × 64 head dim × 2 bytes (FP16)`. That is 12 KiB per token per sequence. At the end of generation the cache holds 77 tokens: the 14-token prompt plus 63 decode steps. The 64th generated token is never fed back into the model.
 
 Formulas: `T_step = T_decode / 63` and `TPS = B × 64 / T_generation`, where `T_generation = prefill + decode`. Per-sequence throughput is `TPS / B`, kept separate from aggregate throughput.
 
@@ -43,7 +45,7 @@ It grew almost linearly at first and then sub-linearly: 182 → 1139 tok/s (6.2�
 B=32, at 3018 tok/s. Throughput had not plateaued, so larger batches would probably push it higher (to be tested in Phase 2).
 
 **How much VRAM did each configuration consume?**
-1260 MB at B=1, 1260 MB at B=8 and 1292 MB at B=32. These are device-level NVML deltas from before CUDA initialisation, so they include the CUDA context and cuBLAS workspace. The FP16 weights alone are about 988 MB (494M params × 2 bytes). The KV cache is small for this model, because it uses grouped-query attention with only 2 KV heads: 24 layers × 2 (K and V) × 2 heads × 64 dims × 2 bytes ≈ 12 KB per token per sequence. That gives about 30 MB for 32 sequences × 78 tokens, which matches the measured +32 MB at B=32. At B=8 the cache is about 7.5 MB, small enough to fit in memory already reserved, so the reading did not change.
+1260 MB at B=1, 1260 MB at B=8 and 1292 MB at B=32. These are device-level NVML deltas from before CUDA initialisation, so they include the CUDA context and cuBLAS workspace. The FP16 weights alone are about 988 MB (494M params × 2 bytes). The KV cache is small for this model, because it uses grouped-query attention with only 2 KV heads: 24 layers × 2 (K and V) × 2 heads × 64 dims × 2 bytes ≈ 12 KB per token per sequence. That gives 28.9 MB for 32 sequences × 77 tokens, close to the measured +32 MB at B=32; the remainder is activations and the temporary copies made when the cache grows. At B=8 the cache is 7.2 MB, small enough to fit in memory already reserved, so the reading did not change.
 
 **Did the results match the expected relationship between latency and throughput?**
 Yes. Decode at small batch is memory-bandwidth bound: every step reads all ~1 GB of weights no matter how many sequences there are, so more sequences share the same weight read almost for free. The cost is a moderate rise in per-step latency and a drop in per-sequence speed. That is the expected trade-off: batching buys throughput with latency.

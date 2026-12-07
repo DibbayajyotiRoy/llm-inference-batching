@@ -29,7 +29,7 @@ Error bars show the min..max range across the 10 measured iterations.
 
 ## Results: Tesla T4 (16 GB, SM 7.5)
 
-Not yet run. To reproduce on the T4, see [Reproduce](#reproduce). The script writes the same files under `results/t4/`, and `plot.py` adds the T4 as a second line on both graphs.
+Not yet run. To run it on the T4, follow [Setup](#setup) and then run `./bench.sh t4`. The script writes the same files under `results/t4/`, and the plot binary adds the T4 as a second line on both graphs.
 
 ## Findings (RTX 3070 Ti)
 
@@ -70,27 +70,90 @@ Yes. Decode at small batch is memory-bandwidth bound: every step reads all ~1 GB
   - [tests/helpers.rs](tests/helpers.rs): statistics, throughput and divergence helpers, with pass and fail cases (including a panic on empty input, length mismatches and partial matches).
   - [tests/gpu_fp16.rs](tests/gpu_fp16.rs): the Step 3 check, a 1024×1024 FP16 matmul on the GPU that must equal 1024 exactly, plus a shape-mismatch case that must return an error.
 
-## Reproduce
+## Setup
 
-Requirements: an NVIDIA driver, the CUDA toolkit (`nvcc`), Rust and Python 3.
+The project is pure Rust. The plots are drawn by a Rust binary using [`plotters`](https://crates.io/crates/plotters), so you don't need Python.
+
+### 1. Requirements (Linux)
+
+| Requirement | Check with | Notes |
+|---|---|---|
+| NVIDIA GPU and driver | `nvidia-smi` | Shows the GPU and the driver version |
+| CUDA toolkit | `nvcc --version` | Tested with 12.0. Candle compiles its CUDA kernels with `nvcc` |
+| Rust (stable) | `cargo --version` | Install from [rustup.rs](https://rustup.rs) |
+| Font libraries for plotting | `pkg-config --exists fontconfig freetype2` | Ubuntu/Debian: `sudo apt install pkg-config libfontconfig1-dev libfreetype6-dev` |
+
+### 2. Get the code and build
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install matplotlib
-cargo test --release               # 10 tests (the GPU tests need CUDA)
-./bench.sh rtx-3070ti              # or: ./bench.sh t4  → results/<gpu>/{benchmark,iterations}.csv, log.txt
-.venv/bin/python plot.py           # → plots/step_latency.png, plots/throughput.png
+git clone https://github.com/DibbayajyotiRoy/llm-inference-batching.git
+cd llm-inference-batching
+cargo build --release --bins
 ```
 
-The first build compiles Candle's CUDA kernels for the local GPU, which takes a few minutes. When building on one machine for another, set `CUDA_COMPUTE_CAP` (86 for the 3070 Ti, 75 for the T4). The model downloads from Hugging Face on the first run, about 1 GB.
+- **The first build takes a few minutes** while Candle's CUDA kernels compile.
+- **The kernels are compiled for the GPU in the machine**, detected with `nvidia-smi`. To build on one machine for a different GPU, set `CUDA_COMPUTE_CAP`: `86` for the RTX 3070 Ti, `75` for the T4. Run `cargo clean` first if you change it.
+- **The model is downloaded automatically on the first run**, about 1 GB, into `~/.cache/huggingface`. The downloaded files are `config.json`, `tokenizer.json`, `tokenizer_config.json` and `model.safetensors`.
+
+## Test
+
+```bash
+cargo test --release
+```
+
+This runs 10 tests:
+
+| Test file | Needs GPU | What it checks |
+|---|---|---|
+| `tests/helpers.rs` (8 tests) | No | Statistics (median, std, min/max), the throughput formula, and the output-comparison helpers. Covers pass and fail cases, including a panic on empty input, length mismatches and partial matches |
+| `tests/gpu_fp16.rs` (2 tests) | Yes | A 1024×1024 FP16 matmul on CUDA must equal exactly 1024 everywhere, and a mismatched-shape matmul must return an error, not crash |
+
+Run just one group:
+
+```bash
+cargo test --release --test helpers     # CPU only
+cargo test --release --test gpu_fp16    # CUDA smoke test
+```
+
+## Run the benchmark
+
+One command runs everything:
+
+```bash
+./bench.sh rtx-3070ti     # on the T4: ./bench.sh t4
+```
+
+What it does:
+1. Builds both binaries.
+2. Runs batch sizes **1, 8 and 32**, each in its own process, so the peak-VRAM reading of one size isn't affected by another.
+3. Before timing, each run does the following correctness checks and stops if one fails:
+   - all rows in the batch are identical
+   - the first token matches a batch-1 reference run
+   - the output shape is exactly B × 64 tokens
+4. Each run then does 3 warm-up and 10 measured iterations.
+5. Writes:
+   - `results/<gpu>/benchmark.csv`: one row of medians per batch size, with the required columns
+   - `results/<gpu>/iterations.csv`: every measured iteration
+   - `results/<gpu>/log.txt`: the console output, including the generated text, check results, clocks and temperature
+6. Redraws `plots/step_latency.png` and `plots/throughput.png` from every GPU found under `results/`.
+
+You can also run each part by hand:
+
+```bash
+./target/release/llm-inference-batching <gpu-label> <batch-size>   # one configuration; appends to results/<gpu-label>/
+./target/release/plot [results-dir] [plots-dir]                     # redraw the plots only
+```
+
+For stable numbers: plug in the laptop's charger, use a high-performance power mode, and close other GPU programs. Check the `clocks` line in the log; if the minimum SM clock is far below boost, the GPU throttled during that run.
 
 ## Layout
 
 ```
-src/main.rs        benchmark binary: load, evals, timed batched generation, CSV export
+src/main.rs        benchmark binary: model load, evals, timed batched generation, CSV export
+src/bin/plot.rs    plot binary (plotters): results/*/ → plots/*.png
 src/lib.rs         pure helpers: stats, throughput, divergence checks
 tests/             helper tests (CPU) and the FP16 GPU smoke test
-bench.sh           runs B = 1, 8, 32 in separate processes
-plot.py            matplotlib graphs from results/*/
+bench.sh           runs B = 1, 8, 32 in separate processes, then plots
 results/<gpu>/     benchmark.csv, iterations.csv, log.txt
 plots/             step_latency.png, throughput.png
 ```
